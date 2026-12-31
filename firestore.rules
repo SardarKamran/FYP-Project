@@ -1,0 +1,221 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signed() { return request.auth != null &&
+      !exists(/databases/$(database)/documents/suspendedAccounts/$(request.auth.uid)); }
+    function uid() { return request.auth.uid; }
+    function verified() { return signed() && request.auth.token.email_verified == true; }
+    function job(id) { return get(/databases/$(database)/documents/jobs/$(id)).data; }
+    function bid(id) { return get(/databases/$(database)/documents/bids/$(id)).data; }
+    function changed(fields) {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(fields);
+    }
+    function participant(b) { return uid() == b.workerId || uid() == job(b.jobId).customerId; }
+    function timed(d) {
+      return d.biddingMinutes is int && d.biddingMinutes in [30,60,120,360,720,1440];
+    }
+    function beforeEnd(j) {
+      return !('biddingMinutes' in j) ||
+        request.time < j.createdAt + duration.value(j.biddingMinutes, 'm');
+    }
+    function active(b,j,id) {
+      return (j.status == 'open' && beforeEnd(j) && b.status == 'pending') ||
+        (j.status == 'assigned' && b.status == 'accepted' && j.workerId == b.workerId &&
+          j.get('acceptedBidId',id) == id);
+    }
+    match /users/{user} {
+      allow get: if signed() && uid() == user;
+      allow create, update: if signed() && uid() == user &&
+        request.resource.data.keys().hasOnly(['name','phone','email','roles','activeRole','role',
+          'profileCompleted','workerProfileCompleted','createdAt','updatedAt','customerPhoto',
+          'workerPhoto','age','skills','experience','location','about','availability','servicePoint']);
+      match /devices/{device} {
+        allow read, delete: if verified() && uid() == user;
+        allow create, update: if verified() && uid() == user &&
+          request.resource.data.keys().hasOnly(['token','updatedAt']) &&
+          request.resource.data.token is string && request.resource.data.updatedAt == request.time;
+      }
+    }
+    match /workers/{worker} {
+      allow read: if verified();
+      allow create, update: if verified() && uid() == worker &&
+        request.resource.data.keys().hasOnly(['name','role','workerProfileCompleted','workerPhoto',
+          'skills','experience','location','about','availability','servicePoint']);
+    }
+    match /users/{owner}/postingSlots/{slot} {
+      function released(id) {
+        let j = job(id);
+        return j.status in ['completed','cancelled','expired'] ||
+          (j.status == 'open' && !beforeEnd(j));
+      }
+      function validSlot(d) {
+        let next = getAfter(/databases/$(database)/documents/jobs/$(d.jobId)).data;
+        return slot in ['0','1','2'] && d.keys().hasOnly(['jobId']) &&
+          next.customerId == owner && next.slot == slot &&
+          !exists(/databases/$(database)/documents/jobs/$(d.jobId)) &&
+          (resource == null || released(resource.data.jobId));
+      }
+      allow get: if verified() && owner == uid();
+      allow create, update: if verified() && owner == uid() && validSlot(request.resource.data);
+    }
+    match /jobReports/{report} {
+      function validReport(d) {
+        let j = job(d.jobId);
+        return d.keys().hasOnly(['jobId','reporterId','reason','details','createdAt','status','reportedWorkerId']) &&
+          d.reporterId == uid() && report == d.jobId + '_' + uid() &&
+          d.status == 'open' && d.createdAt == request.time &&
+          d.details is string && d.details.size() <= 500 &&
+          (('reportedWorkerId' in d && j.customerId == uid() &&
+            j.status in ['assigned','completed','cancelled'] &&
+            d.reportedWorkerId is string && d.reportedWorkerId.size() > 0 &&
+            j.workerId == d.reportedWorkerId && j.workerId != uid() &&
+            d.reason in ['Worker did not arrive','Poor quality of work','Unprofessional behaviour','Requested extra payment','Fraud or misconduct','Other']) ||
+           (!('reportedWorkerId' in d) && j.customerId != uid() &&
+            d.reason in ['Fake job','Spam or duplicate','Suspicious payment request','Unsafe or misleading','Other'] &&
+            get(/databases/$(database)/documents/users/$(uid())).data.workerProfileCompleted == true));
+      }
+      allow create: if verified() && validReport(request.resource.data);
+    }
+    match /jobs/{id} {
+      function validJob(d) {
+        return d.slot in ['0','1','2'] &&
+          getAfter(/databases/$(database)/documents/users/$(request.auth.uid)/postingSlots/$(d.slot)).data.jobId == id &&
+          timed(d) && d.customerId == uid() && d.status == 'open' && d.createdAt == request.time &&
+          d['service'] is string && d.description is string && d.location is string &&
+          d.keys().hasOnly(['customerId','status','createdAt','service','description','location',
+            'servicePoint','preferredTime','budget','biddingMinutes','slot']);
+      }
+      function validDurationEdit(d) {
+        let old = resource.data;
+        return old.status == 'open' && 'biddingMinutes' in old && timed(old) && beforeEnd(old) &&
+          changed(['biddingMinutes','deadlineEvent']) && timed(d) && beforeEnd(d) &&
+          d.biddingMinutes != old.biddingMinutes &&
+          (old.get('bidRevision',0) == 0 || d.biddingMinutes > old.biddingMinutes) &&
+          d.deadlineEvent is string && d.deadlineEvent.matches('[A-Za-z0-9]{20}') &&
+          d.deadlineEvent != old.get('deadlineEvent','') &&
+          !exists(/databases/$(database)/documents/deadlineChanges/$(d.deadlineEvent)) &&
+          getAfter(/databases/$(database)/documents/deadlineChanges/$(d.deadlineEvent)).data.jobId == id;
+      }
+      function validAssignment(d) {
+        let b = getAfter(/databases/$(database)/documents/bids/$(d.acceptedBidId)).data;
+        return resource.data.status == 'open' && d.status == 'assigned' &&
+          b.jobId == id && b.status == 'accepted' && b.workerId == d.workerId &&
+          b.amount == d.acceptedAmount && d.assignedAt == request.time &&
+          changed(['status','workerId','workerName','acceptedAmount','acceptedBidId','assignedAt']);
+      }
+      function close(d) {
+        return d.closedAt == request.time && changed(['status','closedAt','completedAt','cancelledAt']) &&
+          ((resource.data.status == 'assigned' && d.status in ['completed','cancelled']) ||
+           (resource.data.status == 'open' && d.status == 'cancelled'));
+      }
+      function revision(d) {
+        let key = id + '_' + uid();
+        return resource.data.status == 'open' && changed(['bidRevision']) &&
+          d.bidRevision == resource.data.get('bidRevision',0)+1 &&
+          !exists(/databases/$(database)/documents/bids/$(key)) &&
+          existsAfter(/databases/$(database)/documents/bids/$(key));
+      }
+      allow read: if verified();
+      allow create: if verified() && validJob(request.resource.data);
+      allow update: if verified() && (resource.data.status != 'open' || beforeEnd(resource.data)) && (revision(request.resource.data) ||
+        (resource.data.customerId == uid() && (close(request.resource.data) || validDurationEdit(request.resource.data) || validAssignment(request.resource.data))));
+    }
+    match /deadlineChanges/{event} {
+      function validChange(d) {
+        let j = getAfter(/databases/$(database)/documents/jobs/$(d.jobId)).data;
+        return d.keys().hasOnly(['jobId','minutes','createdAt']) &&
+          j.customerId == uid() && j.deadlineEvent == event && j.status == 'open' &&
+          j.biddingMinutes == d.minutes && d.createdAt == request.time &&
+          job(d.jobId).biddingMinutes != d.minutes;
+      }
+      allow create: if verified() && validChange(request.resource.data);
+    }
+    match /bids/{id} {
+      function validBid(d) {
+        let j = job(d.jobId);
+        return id == d.jobId + '_' + uid() && d.workerId == uid() && j.customerId != uid() &&
+          j.status == 'open' && beforeEnd(j) &&
+          getAfter(/databases/$(database)/documents/jobs/$(d.jobId)).data.bidRevision == j.get('bidRevision',0)+1 &&
+          d.status == 'pending' && d.createdAt == request.time &&
+          d.keys().hasOnly(['service','jobId','amount','message','workerId','workerName','status','createdAt']) &&
+          d['service'] == j['service'] && d.amount is string && d.amount.size() > 0 && d.message is string &&
+          get(/databases/$(database)/documents/users/$(uid())).data.workerProfileCompleted == true;
+      }
+      function workerChange(d) {
+        let old = resource.data;
+        let j = job(old.jobId);
+        return old.workerId == uid() && old.status == 'pending' &&
+          j.status == 'open' && beforeEnd(j) &&
+          ((changed(['amount','message','editedAt']) && d.editedAt == request.time &&
+            d.amount is string && d.amount.matches('[0-9]+([.][0-9]{1,2})?') &&
+            d.amount.matches('.*[1-9].*') && d.message is string && d.message.size() <= 1000) ||
+           (changed(['status','withdrawnAt']) && d.status == 'withdrawn' &&
+            d.withdrawnAt == request.time));
+      }
+      function decision(d) {
+        let j = getAfter(/databases/$(database)/documents/jobs/$(resource.data.jobId)).data;
+        return (job(resource.data.jobId).status != 'open' || beforeEnd(job(resource.data.jobId))) && j.customerId == uid() && resource.data.status == 'pending' &&
+          changed(['status','decidedAt']) && d.decidedAt == request.time &&
+          (d.status in ['rejected','cancelled'] ||
+            (d.status == 'accepted' && j.status == 'assigned' && j.acceptedBidId == id));
+      }
+      allow get: if verified() && (resource == null || participant(resource.data));
+      allow list: if verified() && participant(resource.data);
+      allow create: if verified() && validBid(request.resource.data);
+      allow update: if verified() && (workerChange(request.resource.data) || decision(request.resource.data));
+      match /messages/{mid} {
+        function validMessage(d) {
+          let b = bid(id);
+          let j = job(b.jobId);
+          let notice = getAfter(/databases/$(database)/documents/notifications/$(mid)).data;
+          return active(b,j,id) && participant(b) && d.senderId == uid() &&
+            d.recipientId == (uid() == b.workerId ? j.customerId : b.workerId) &&
+            d.keys().hasOnly(['senderId','recipientId','text','createdAt','read']) &&
+            d.text is string && d.text.size() > 0 && d.text.size() <= 2000 &&
+            d.createdAt == request.time && d.read == false &&
+            notice.type == 'chat' && notice.bidId == id && notice.userId == d.recipientId;
+        }
+        allow read: if verified() && participant(bid(id));
+        allow create: if verified() && validMessage(request.resource.data);
+        allow update: if verified() && participant(bid(id)) &&
+          resource.data.recipientId == uid() && changed(['read']) && request.resource.data.read == true;
+      }
+    }
+    match /reviews/{id} {
+      function validReview(d) {
+        let j = job(id);
+        return j.customerId == uid() && j.status == 'completed' && j.workerId == d.workerId &&
+          d.jobId == id && d.rating is int && d.rating >= 1 && d.rating <= 5 &&
+          d.comment is string && d['service'] == j['service'] && d.createdAt == request.time &&
+          d.keys().hasOnly(['jobId','workerId','rating','comment','service','createdAt']);
+      }
+      allow read: if verified();
+      allow create: if verified() && validReview(request.resource.data);
+    }
+    match /notifications/{id} {
+      function chatNotice(d) {
+        let m = getAfter(/databases/$(database)/documents/bids/$(d.bidId)/messages/$(id)).data;
+        return m.senderId == uid() && m.recipientId == d.userId && m.createdAt == request.time &&
+          bid(d.bidId).jobId == d.jobId && d.title == 'New message' && d.message == 'Open the conversation to reply.';
+      }
+      function jobNotice(d) {
+        let j = job(d.jobId);
+        let key = d.jobId + '_' + uid();
+        return (d.type == 'bid' && d.userId == j.customerId &&
+            getAfter(/databases/$(database)/documents/bids/$(key)).data.createdAt == request.time) ||
+          (uid() == j.customerId && ((d.type == 'review' && d.userId == j.workerId && getAfter(/databases/$(database)/documents/reviews/$(d.jobId)).data.createdAt == request.time) ||
+             (d.type in ['completed','cancelled'] && j.get('workerId','') == d.userId && getAfter(/databases/$(database)/documents/jobs/$(d.jobId)).data.closedAt == request.time) ||
+             (d.type in ['accepted','rejected','cancelled'] &&
+              getAfter(/databases/$(database)/documents/bids/$(d.bidId)).data.workerId == d.userId &&
+              getAfter(/databases/$(database)/documents/bids/$(d.bidId)).data.jobId == d.jobId &&
+              getAfter(/databases/$(database)/documents/bids/$(d.bidId)).data.decidedAt == request.time)));
+      }
+      allow read: if verified() && resource.data.userId == uid();
+      allow update: if verified() && resource.data.userId == uid() && changed(['read']) && request.resource.data.read == true;
+      allow create: if verified() && request.resource.data.read == false &&
+        request.resource.data.createdAt == request.time &&
+        request.resource.data.keys().hasOnly(['userId','title','message','type','jobId','bidId','read','createdAt']) &&
+        (request.resource.data.type == 'chat' ? chatNotice(request.resource.data) : jobNotice(request.resource.data));
+    }
+  }
+}

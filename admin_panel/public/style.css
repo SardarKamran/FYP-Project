@@ -1,0 +1,67 @@
+*{box-sizing:border-box}
+:root{--ink:#101c2b;--lime:#d0fa72;--muted:#637384;--line:#dde5e9;--green:#09665c;font:15px/1.5 "Segoe UI",Arial,sans-serif;color:var(--ink);background:#f3f6f7}
+body,h1,h2,p{margin:0} [hidden]{display:none!important}
+button,input,select{font:inherit;color:inherit;border:1px solid var(--line);border-radius:9px;background:white;padding:10px 15px}
+button{cursor:pointer;font-weight:600;transition:background .16s}button:hover{background:#e9f3ee}button:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:3px solid #42b69d;outline-offset:3px}
+h1{font-size:clamp(29px,3vw,39px);line-height:1.2;letter-spacing:-1.4px}
+h2{font-size:19px;letter-spacing:-.4px}p,footer{color:var(--muted)}
+.kicker,small{font-size:11px;font-weight:700;letter-spacing:1.8px;color:var(--green);margin-bottom:7px}
+small{color:#a3b8c7}
+.brand{display:flex;gap:8px;align-items:center;font-size:25px;letter-spacing:-1px;font-weight:750;color:white}
+.brand span,.brand svg{color:var(--lime)}
+#login{min-height:100vh;display:grid;grid-template-columns:1fr 1fr;background:white}
+.welcome,aside{background:var(--ink);color:white}
+.welcome{display:flex;flex-direction:column;justify-content:space-between;padding:8vh 10%;background:radial-gradient(ellipse at 65% 57%,#203e50,transparent 60%),var(--ink)}
+.art{max-width:590px;width:100%;margin:auto;mask-image:linear-gradient(#000 73%,transparent)}
+#signin{width:min(390px,83%);margin:auto;padding:40px 0}
+#signin p:not(.kicker){margin:12px 0 32px}
+label{font-size:14px;font-weight:600;display:block;margin:18px 0}
+label input{width:100%;display:block;margin-top:6px;font-weight:400;padding:14px}
+.primary{background:var(--lime);border:none;padding:14px 20px;color:var(--ink)}.primary:hover{background:#bcf24a}
+#signin button{width:100%;margin-top:10px}
+[role=alert]:not(:empty){color:#a92a32;margin:14px 0}
+#panel{display:grid;grid-template-columns:238px minmax(0,1fr);min-height:100vh}
+aside{position:sticky;top:0;height:100vh;display:flex;flex-direction:column;padding:30px 18px 22px;overflow:auto}
+aside .brand{margin:0 9px 40px}aside small{margin-left:14px}
+aside button{background:none;border:none;color:#bfd0dc;text-align:left;display:flex;gap:13px;align-items:center;padding:13px 16px}
+aside button:hover{background:#213446;color:white}
+nav{display:grid;gap:5px}nav button[aria-current=page]{background:var(--lime);color:var(--ink)}
+nav svg{height:20px;width:20px;flex-shrink:0}
+.account{margin-top:auto;border-top:1px solid #33465a;padding-top:20px}#who{display:block;overflow-wrap:anywhere;padding:0 12px;font-size:13px;color:#c1cfd9}
+main{width:100%;max-width:1610px;margin:0 auto;padding:34px clamp(18px,3.4vw,60px)}
+header,.row,footer,.tools,#filters{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{margin-bottom:26px}#sync{font-size:13px;color:var(--muted)}#sync.live:before{content:"";display:inline-block;background:#18a582;border-radius:50%;width:8px;height:8px;margin-right:7px}
+#metrics,#graphs{display:grid;gap:16px;margin-bottom:18px}
+#metrics{grid-template-columns:repeat(4,minmax(0,1fr))}#graphs{grid-template-columns:1.55fr 1fr}
+article,#metrics button{background:white;border:1px solid var(--line);box-shadow:0 4px 18px #15274204;border-radius:15px;text-align:left;padding:22px;min-width:0}
+#metrics button{color:var(--muted);font-size:14px}
+#metrics button:first-child{background:var(--ink);color:#c7d6e1}
+#metrics button:first-child strong{color:var(--lime)}
+#metrics button:hover{border-color:var(--green)}
+strong{font-size:34px;color:var(--ink);display:block;font-weight:650;line-height:1.4;letter-spacing:-1px}
+article p,#metrics small{font-size:13px;letter-spacing:0;font-weight:400;color:var(--muted)}
+#metrics button:first-child small{color:#c1d0d8}
+.chart{position:relative;height:221px;margin-top:16px}
+#trades{margin-top:20px}.bar{margin:12px 0;font-size:14px}
+.bar div{display:flex;justify-content:space-between}
+progress{width:100%;height:7px;border:0;appearance:none}progress::-webkit-progress-bar{background:#e8eff1;border-radius:8px}progress::-webkit-progress-value{background:#167668;border-radius:8px}
+.scroll{overflow:auto}table{border-collapse:collapse;width:100%;font-size:14px;margin:14px 0}
+th,td{text-align:left;padding:14px 10px;border-bottom:1px solid #e8edef;max-width:290px;overflow-wrap:anywhere}
+th{color:var(--muted);font-size:12px;font-weight:600;white-space:nowrap;background:#f6f9fa}tr[data-row]:hover{background:#f6faf8;cursor:pointer}
+td button{font-size:13px;color:var(--green);padding:6px 10px}
+.tag{display:inline-block;background:#edf1fa;color:#39578c;padding:4px 10px;border-radius:18px;font-weight:600;font-size:12px;white-space:nowrap}
+.good{background:#ddf6eb;color:#096454}.bad{background:#fce5e3;color:#9d3434}
+footer{font-size:13px}footer button{padding:6px 13px}
+dialog{border:0;border-radius:20px;max-width:min(94vw,510px);width:100%;padding:29px;color:var(--ink);max-height:90vh;overflow:auto}
+dialog::backdrop{background:#0d1b2cc2}
+#close{float:right;font-size:21px;line-height:1;padding:8px 12px}
+dl{display:grid;grid-template-columns:32% 1fr;gap:13px;margin:22px 0;font-size:14px}dt{color:var(--muted)}dd{margin:0;overflow-wrap:anywhere;white-space:pre-wrap}
+dialog p{margin:14px 0}.danger{background:#9c2630;color:white;border:0}.danger:hover{background:#761324}
+#search{max-width:100%;min-width:0}#filters{max-width:100%}
+@media(max-width:1060px){#metrics{grid-template-columns:repeat(2,1fr)}#panel{grid-template-columns:200px minmax(0,1fr)}aside{padding-inline:10px}aside .brand{font-size:21px}}
+@media(max-width:800px){#panel,#login{display:block}aside{position:relative;height:auto;padding:16px}aside small,.welcome small,.art,#who{display:none}
+aside .brand{margin:0 0 16px}.account{position:absolute;top:14px;right:14px;padding:0;border:0}
+nav{display:flex;overflow:auto}nav button{padding:9px;white-space:nowrap}main{padding:20px 14px}
+#graphs{grid-template-columns:1fr}article,#metrics button{padding:15px}#metrics{gap:10px}
+.welcome{padding:22px}#signin{margin:6vh auto}#filters input{width:100%}td,th{min-width:100px}td:last-child,th:last-child{min-width:66px}}

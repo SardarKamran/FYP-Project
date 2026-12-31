@@ -1,0 +1,32 @@
+{
+    "flutter":  {
+                    "platforms":  {
+                                      "android":  {
+                                                      "default":  {
+                                                                      "projectId":  "labourapp-e581f",
+                                                                      "appId":  "1:504723450790:android:8f74743f70f5dde90abd67",
+                                                                      "fileOutput":  "android/app/google-services.json"
+                                                                  }
+                                                  },
+                                      "dart":  {
+                                                   "lib/firebase_options.dart":  {
+                                                                                     "projectId":  "labourapp-e581f",
+                                                                                     "configurations":  {
+                                                                                                            "android":  "1:504723450790:android:8f74743f70f5dde90abd67",
+                                                                                                            "ios":  "1:504723450790:ios:014ea8b2ca3ce9f40abd67",
+                                                                                                            "macos":  "1:504723450790:ios:014ea8b2ca3ce9f40abd67",
+                                                                                                            "web":  "1:504723450790:web:783fe404e8f8441f0abd67",
+                                                                                                            "windows":  "1:504723450790:web:03c799cf7618a3820abd67"
+                                                                                                        }
+                                                                                 }
+                                               }
+                                  }
+                },
+    "firestore": {"rules":"firestore.rules"},
+    "functions":  [
+                      {
+                          "codebase":  "labourlink-push",
+                          "source":  "functions"
+                      }
+                  ]
+}

@@ -1,0 +1,163 @@
+// Run against the local emulator only. See CHAT.md.
+const fs = require('node:fs');
+const {initializeTestEnvironment,assertFails} = require('@firebase/rules-unit-testing');
+const {doc,getDoc,setDoc,updateDoc,writeBatch,collection,query,getDocs,where,serverTimestamp,increment,setLogLevel}=require('firebase/firestore');
+setLogLevel('silent');
+async function main(){
+ const env=await initializeTestEnvironment({projectId:'demo-labourlink',firestore:{
+   host:'127.0.0.1',port:8187,rules:fs.readFileSync('firestore.rules','utf8')}});
+ try {
+ await env.clearFirestore();
+ const auth=id=>env.authenticatedContext(id,{email_verified:true}).firestore();
+ const c=auth('c'),w=auth('w'),x=auth('x');
+ const get=(db,path)=>getDoc(doc(db,path));
+ const put=(db,path,data)=>setDoc(doc(db,path),data);
+ const patch=(db,path,data)=>updateDoc(doc(db,path),data);
+ const list=(db,path,field,value)=>getDocs(query(collection(db,path),where(field,'==',value)));
+ const ts=serverTimestamp();
+ await put(w,'users/w',{workerProfileCompleted:true,phone:'private'});
+ await put(w,'workers/w',{name:'Worker',role:'worker'});
+ await get(c,'workers/w');
+ await list(c,'workers','role','worker');
+ await assertFails(put(x,'workers/w',{name:'fake'}));
+ await assertFails(put(w,'workers/w',{phone:'private'}));
+ await assertFails(get(c,'users/w'));
+ await assertFails(get(env.unauthenticatedContext().firestore(),'workers/w'));
+ await put(w,'users/w/devices/d',{token:'sample',updatedAt:ts});
+ await assertFails(get(x,'users/w/devices/d'));
+ const example={customerId:'c',status:'open',createdAt:ts,service:'Painter',location:'Town',description:'Wall',biddingMinutes:120};
+ function post(id,slot){
+   const batch=writeBatch(c);
+   batch.set(doc(c,'jobs/'+id),{...example,slot});
+   batch.set(doc(c,'users/c/postingSlots/'+slot),{jobId:id});
+   return batch.commit();
+ }
+ await assertFails(put(c,'jobs/solo',{...example,slot:'0'}));
+ await post('j','0');
+ await post('second','1');
+ const race=await Promise.allSettled([post('third','2'),post('fourth','2')]);
+ if(race.filter(x=>x.status==='fulfilled').length!==1)throw Error('slot race');
+ await assertFails(post('extra','3'));
+ await assertFails(post('extra','1'));
+ await assertFails(get(w,'users/c/postingSlots/0'));
+ await patch(c,'jobs/second',{status:'cancelled',closedAt:ts,cancelledAt:ts});
+ await post('replacement','1');
+ const report={jobId:'j',reporterId:'w',reason:'Fake job',details:'Check',status:'open',createdAt:ts};
+ const complaint={...report,reporterId:'c',reportedWorkerId:'w',reason:'Worker did not arrive'};
+ await assertFails(put(c,'jobReports/j_c',complaint));
+ await put(w,'jobReports/j_w',report);
+ await assertFails(put(w,'jobReports/j_w',report));
+ await assertFails(put(w,'jobReports/j_other',report));
+ await assertFails(put(c,'jobReports/j_c',{...report,reporterId:'c'}));
+ await assertFails(put(x,'jobReports/j_x',{...report,reporterId:'x'}));
+ await assertFails(get(c,'jobReports/j_w'));
+ await assertFails(get(x,'jobReports/j_w'));
+ await assertFails(put(c,'suspendedAccounts/x',{blocked:true}));
+ await env.withSecurityRulesDisabled(ctx=>put(ctx.firestore(),'suspendedAccounts/x',{blocked:true}));
+ await assertFails(get(x,'jobs/j'));
+ await env.withSecurityRulesDisabled(ctx=>require('firebase/firestore').deleteDoc(doc(ctx.firestore(),'suspendedAccounts/x')));
+ await get(x,'jobs/j');
+ await assertFails(patch(x,'jobs/j',{customerId:'x'}));
+ function edit(db,id,minutes,job='j'){
+   id=id.padEnd(20,'0');
+   const change=writeBatch(db);
+   change.update(doc(db,'jobs/'+job),{deadlineEvent:id,biddingMinutes:minutes});
+   change.set(doc(db,'deadlineChanges/'+id),{jobId:job,minutes,createdAt:ts});
+   return change.commit();
+ }
+ await assertFails(edit(x,'foreign',60));
+ await assertFails(edit(c,'bad',31));
+ await edit(c,'short',60);
+ await assertFails(patch(c,'jobs/j',{biddingMinutes:30}));
+ await env.withSecurityRulesDisabled(async ctx=>{
+    await put(ctx.firestore(),'jobs/late',{customerId:'c',service:'Painter',status:'open',biddingMinutes:30,createdAt:new Date(Date.now()-1900000)});
+ });
+ await assertFails(edit(c,'lateEdit',120,'late'));
+ const late=writeBatch(w);
+ late.update(doc(w,'jobs/late'),{bidRevision:increment(1)});
+ late.set(doc(w,'bids/late_w'),{workerId:'w',jobId:'late',service:'Painter',status:'pending',message:'OK',amount:'500',createdAt:ts});
+ await assertFails(late.commit());
+ const b='bids/j_w';
+ await get(w,b);
+ const batch=writeBatch(w);
+ batch.update(doc(w,'jobs/j'),{bidRevision:increment(1)});
+ batch.set(doc(w,b),{workerId:'w',jobId:'j',service:'Painter',status:'pending',message:'OK',amount:'500',createdAt:ts});
+ batch.set(doc(w,'notifications/new'),{type:'bid',userId:'c',jobId:'j',createdAt:ts,read:false});
+ await batch.commit();
+ const change={amount:'550',message:'revised',editedAt:ts};
+ await assertFails(patch(c,b,change));
+ await assertFails(patch(x,b,change));
+ await assertFails(patch(w,b,{...change,amount:'0.00'}));
+ await assertFails(patch(w,b,{...change,workerId:'x'}));
+ await patch(w,b,change);
+ await patch(w,b,{...change,amount:'500'});
+
+ const submit=writeBatch(w);
+ submit.update(doc(w,'jobs/replacement'),{bidRevision:increment(1)});
+ submit.set(doc(w,'bids/replacement_w'),{workerId:'w',jobId:'replacement',service:'Painter',status:'pending',message:'OK',amount:'500',createdAt:ts});
+ await submit.commit();
+ const withdraw={status:'withdrawn',withdrawnAt:ts};
+ await assertFails(patch(x,'bids/replacement_w',withdraw));
+ await patch(w,'bids/replacement_w',withdraw);
+ await assertFails(patch(w,'bids/replacement_w',change));
+ await assertFails(patch(c,'bids/replacement_w',{status:'accepted',decidedAt:ts}));
+ await assertFails(edit(c,'unfair',30));
+ await edit(c,'longer',360);
+ await list(c,'bids','jobId','j'); await list(w,'bids','workerId','w');
+ await assertFails(get(x,b)); await assertFails(list(x,'bids','jobId','j'));
+ await assertFails(patch(w,b,{workerId:'x'}));
+ const send=(db,senderId,recipientId,id,text='Hello')=>{
+   const batch=writeBatch(db);
+   batch.set(doc(db,b+'/messages/'+id),{text,senderId,recipientId,read:false,createdAt:ts});
+   batch.set(doc(db,'notifications/'+id),{title:'New message',message:'Open the conversation to reply.',bidId:'j_w',jobId:'j',userId:recipientId,type:'chat',createdAt:ts,read:false});
+   return batch.commit();
+ };
+ await send(w,'w','c','first');
+ await send(c,'c','w','second');
+ const m=b+'/messages/first';
+ await getDocs(query(collection(c,'notifications'),where('userId','==','c'),where('read','==',false)));
+ await getDocs(query(collection(w,b+'/messages'),where('recipientId','==','w'),where('read','==',false)));
+ await get(c,m);await getDocs(collection(w,b+'/messages'));
+ await assertFails(get(x,m));await assertFails(get(x,'notifications/first'));
+ await assertFails(send(x,'x','c','bad'));
+ await assertFails(send(w,'c','w','spoof'));
+ await assertFails(send(c,'c','w','long','a'.repeat(2001)));
+ await assertFails(patch(w,m,{read:true}));
+ await assertFails(patch(c,m,{text:'edited'}));
+ await patch(c,m,{read:true});await patch(c,'notifications/first',{read:true});
+ const accept=writeBatch(c);
+ accept.update(doc(c,'jobs/j'),{status:'assigned',workerId:'w',acceptedBidId:'j_w',acceptedAmount:'500',assignedAt:ts});
+ accept.update(doc(c,b),{status:'accepted',decidedAt:ts});
+ accept.set(doc(c,'notifications/accepted'),{type:'accepted',userId:'w',bidId:'j_w',jobId:'j',createdAt:ts,read:false});
+ await accept.commit();
+ await assertFails(patch(w,b,change));
+ await assertFails(patch(w,b,withdraw));
+ await assertFails(put(c,'jobReports/j_c',{...complaint,reportedWorkerId:'x'}));
+ await assertFails(put(x,'jobReports/j_x',{...complaint,reporterId:'x'}));
+ await assertFails(put(c,'jobReports/j_c',{...complaint,reason:'Fake job'}));
+ await assertFails(put(c,'jobReports/j_c',{...complaint,details:'x'.repeat(501)}));
+ await put(c,'jobReports/j_c',complaint);
+ await assertFails(put(c,'jobReports/j_c',complaint));
+ await assertFails(get(w,'jobReports/j_c'));
+ await assertFails(get(x,'jobReports/j_c'));
+ for(const status of ['completed','cancelled']){
+   await env.withSecurityRulesDisabled(ctx=>put(ctx.firestore(),'jobs/'+status,{customerId:'c',workerId:'w',status}));
+   await put(c,'jobReports/'+status+'_c',{...complaint,jobId:status});
+ }
+ await assertFails(post('assignedReuse','0'));
+ await assertFails(edit(c,'assignedEdit',720));
+ await send(c,'c','w','assigned');
+ const close=writeBatch(c);
+ close.update(doc(c,'jobs/j'),{status:'completed',closedAt:ts,completedAt:ts});
+ close.set(doc(c,'notifications/done'),{jobId:'j',userId:'w',type:'completed',read:false,createdAt:ts});
+ await close.commit();
+ await assertFails(send(w,'w','c','closed'));
+ await get(w,m);
+ const review=writeBatch(c);
+ review.set(doc(c,'reviews/j'),{jobId:'j',workerId:'w',service:'Painter',comment:'OK',rating:5,createdAt:ts});
+ review.set(doc(c,'notifications/review'),{jobId:'j',userId:'w',type:'review',read:false,createdAt:ts});
+ await review.commit();
+ console.log('PASS: profiles, bids, two-way messages, isolation, receipts, assignment, closed history and reviews');
+ } finally {await env.cleanup();}
+}
+main().catch(e=>{console.error(e);process.exitCode=1;});

@@ -1,0 +1,265 @@
+@startuml
+skinparam backgroundColor white
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 14
+skinparam ArrowColor #365670
+skinparam ArrowFontColor #20374C
+skinparam ArrowFontSize 13
+skinparam state {
+  BackgroundColor #F0F6FA
+  BorderColor #28516B
+  FontColor #10283B
+  StartColor #14394D
+  EndColor #14394D
+}
+skinparam nodesep 38
+skinparam ranksep 42
+hide empty description
+
+title LabourLink   |   System state machines
+caption Each frame follows one session, feature or record. Matching events connect the lifecycles.
+
+state "01   Mobile session" as Session {
+  state "Checking Firebase session" as Check
+  state "Signed out" as Login
+  state "Email verification" as Verify
+  state "Password recovery" as Reset
+  state "Choose role" as Roles #D9F3C6
+  state "Customer dashboard" as Customer
+  state "Worker dashboard" as Worker
+  state "Create worker profile" as Setup
+  [*] --> Check
+  Check --> Login : [no session]
+  Check --> Verify : [unverified session]
+  Check --> Roles : [verified session]
+  Login --> Check : sign in [valid]
+  Login --> Login : invalid credentials
+  Login --> Verify : register / send verification
+  Login --> Reset : forgot password
+  Reset --> Login : return to login
+  Verify --> Verify : resend link
+  Verify --> Roles : verification confirmed
+  Verify --> Login : sign out
+  Roles --> Customer : select customer
+  Roles --> Worker : select worker [profile ready]
+  Roles --> Setup : select worker [needs profile]
+  Setup --> Worker : save valid profile
+  Setup --> Roles : back
+  Customer --> Roles : switch role
+  Worker --> Roles : switch role
+  Roles --> Login : sign out
+  Customer --> Login : sign out
+  Worker --> Login : sign out
+}
+
+state "02   Worker availability" as Availability {
+  state "Saved profile" as Saved <<choice>>
+  state "Available" as Available #D9F3C6
+  state "Busy" as Busy
+  state "Offline" as Offline
+  [*] --> Saved
+  Saved --> Available : [available or default]
+  Saved --> Busy : [busy]
+  Saved --> Offline : [offline]
+  Available --> Busy : set busy
+  Busy --> Available : set available
+  Available --> Offline : go offline
+  Offline --> Available : set available
+  Busy --> Offline : go offline
+  Offline --> Busy : set busy
+  Offline : Hidden from worker search
+  Busy : Visible unless filtered out
+}
+
+state "03   Discovery and location" as Discovery {
+  state "Browse listings" as Browse
+  state "Choose search point" as Locate
+  state "Distance known" as Located
+  state "Map and pinned results" as MapView
+  [*] --> Browse
+  Browse --> Locate : choose location
+  Browse --> Located : saved pin or GPS available
+  Locate --> Located : GPS succeeds or user confirms pin
+  Locate --> Browse : cancel without a point
+  Located --> Located : change radius / filter results
+  Located --> MapView : show map
+  MapView --> Located : hide map
+  Located --> Locate : change location
+  Browse : Customer selects a service
+  Browse : Worker explores open jobs
+  Located : Worker filters by skill and 5, 10 or 20 km
+  Located : Unpinned jobs only appear without a radius
+}
+
+state "04   Worker recommendation for one service" as Ranking {
+  state "Load jobs and reviews" as Load
+  state "Weighted ranking" as Base
+  state "Personalised ranking" as Personal #D9F3C6
+  state "Matching workers without scores" as Fallback
+  [*] --> Load
+  Load --> Base : data ready / compute scores
+  Load --> Fallback : history read fails
+  Base --> Personal : prediction ready [3+ rated jobs, 2+ relevant workers]
+  Personal --> Base : inputs change / recompute
+  Base --> Base : insufficient history / retain base score
+  Fallback --> Load : reopen search
+  Base : Skill, ratings, experience, availability and prior hires
+  Base : Include proximity when location is known
+  Personal : Ridge regression estimates customer preference
+  Personal : Fit contributes up to 15 points
+}
+
+state "05   Job request" as Job {
+  state "Draft" as Draft
+  state "Open" as Open #D9F3C6
+  state "Assigned" as Assigned
+  state "Completed" as Completed #D9F3C6
+  state "Cancelled" as Cancelled #FFE7D8
+  state "Expired" as Expired #FFE7D8
+  [*] --> Draft
+  Draft --> Draft : invalid details or 3 active jobs / block posting
+  Draft --> Open : post [valid and slot free] / start deadline
+  Draft --> [*] : discard
+  Open --> Open : edit duration [before cutoff and valid change]
+  Open --> Open : bid received, edited, withdrawn or declined
+  Open --> Assigned : accept pending offer [before cutoff]\n/ record price and reject other pending bids
+  Open --> Expired : deadline reached [no winner]
+  Open --> Cancelled : customer cancels
+  Assigned --> Completed : customer confirms completion
+  Assigned --> Cancelled : customer cancels
+  Completed --> [*]
+  Cancelled --> [*]
+  Expired --> [*]
+  Open : Durations from posting: 30 min, 1, 2, 6, 12 or 24 h
+  Open : Default 2 h. After any bid, extensions only
+  Expired : Repost creates a NEW draft with a new job ID
+  Assigned : Bidding deadline no longer applies
+}
+
+state "06   One worker bid" as Bid {
+  state "Preparing bid" as Offer
+  state "Pending" as Pending #D9F3C6
+  state "Accepted" as Won #D9F3C6
+  state "Rejected" as Lost
+  state "Withdrawn" as Withdrawn
+  state "Cancelled" as VoidBid
+  state "Expired" as Late
+  [*] --> Offer
+  Offer --> Pending : submit [open, before cutoff, valid, no prior bid]
+  Offer --> Offer : invalid price / show error
+  Offer --> [*] : leave form
+  Pending --> Pending : worker edits price or message
+  Pending --> Withdrawn : worker confirms withdrawal
+  Pending --> Won : customer accepts this bid
+  Pending --> Lost : customer rejects or selects another
+  Pending --> VoidBid : open job cancelled
+  Pending --> Late : job expires
+  Won --> [*]
+  Lost --> [*]
+  Withdrawn --> [*]
+  VoidBid --> [*]
+  Late --> [*]
+  Pending : Only the bidder can revise a live offer
+  Withdrawn : No second bid on this job
+  Won : Assignment and acceptance commit together
+}
+
+state "07   Chat access per bid" as Chat {
+  state "Negotiating" as Negotiating
+  state "Assigned conversation" as Working
+  state "Read-only history" as History
+  [*] --> Negotiating : bid submitted
+  Negotiating --> Negotiating : participant sends message
+  Negotiating --> Working : this bid wins
+  Negotiating --> History : rejection, withdrawal, expiry or cancellation
+  Working --> Working : participant sends message
+  Working --> History : completion or cancellation
+  History : Existing messages remain accessible
+  History : New messages are blocked
+}
+
+state "08   In-app notification" as Alert {
+  state "Unread" as Unread
+  state "Read" as Read
+  [*] --> Unread : alert record created
+  Unread --> Unread : push attempt [sender online]
+  Unread --> Read : open or mark read / remove from unread list
+  Read --> [*]
+  Unread : Includes bid, chat, job and review events
+  Unread : Deadline reminder in final 15 min if sender online
+}
+
+state "09   Rating and review" as Review {
+  state "Eligible for review" as Eligible
+  state "Published" as Published #D9F3C6
+  state "Hidden" as Hidden
+  [*] --> Eligible : job completed
+  Eligible --> Published : owner submits 1 to 5 stars [no prior review]
+  Published --> Hidden : admin hides / archive original
+  Hidden --> Published : admin restores
+  Published : Optional comment and service rating
+  Hidden : Marker prevents a second review
+}
+
+state "10   Complaint per job and reporter" as Report {
+  state "Report form" as Form
+  state "Open report" as Filed
+  state "Confirmed" as Confirmed
+  state "Dismissed" as Dismissed
+  [*] --> Form : report job or hired worker
+  Form --> Form : missing reason / require selection
+  Form --> [*] : cancel
+  Form --> Filed : submit [eligible and no duplicate]
+  Filed --> Confirmed : admin confirms abuse
+  Filed --> Dismissed : admin dismisses
+  Confirmed --> [*]
+  Dismissed --> [*]
+  Form : Worker reports another customer's job
+  Form : Customer reports the hired worker only
+  Filed : Private admin review
+  Confirmed : Suspension is a separate decision
+}
+
+state "11   Account access" as Account {
+  state "Enabled" as Enabled #D9F3C6
+  state "Suspended" as Suspended #FFE7D8
+  [*] --> Enabled : account created
+  Enabled --> Suspended : admin suspends another account\n/ block database access and sign-in
+  Suspended --> Enabled : admin reactivates
+  Enabled : Verification required for marketplace access
+  Suspended : Keep profiles and job records
+}
+
+state "12   Admin panel session" as Admin {
+  state "Signed out" as Locked
+  state "Dashboard" as Dashboard
+  state "Review record" as Inspect
+  [*] --> Locked
+  Locked --> Locked : invalid or unauthorised login
+  Locked --> Dashboard : verified configured admin signs in
+  Dashboard --> Inspect : open user, report or review
+  Inspect --> Dashboard : close or confirm action
+  Dashboard --> Locked : logout or session ends
+  Inspect --> Locked : session ends
+  Dashboard : Monitor users, jobs, bids and analytics
+  Dashboard : One-hour local session
+}
+Session -[hidden]right-> Availability
+Availability -[hidden]right-> Discovery
+Session -[hidden]down-> Ranking
+Ranking -[hidden]right-> Job
+Availability -[hidden]down-> Job
+Job -[hidden]right-> Bid
+Discovery -[hidden]down-> Bid
+Ranking -[hidden]down-> Chat
+Chat -[hidden]right-> Alert
+Job -[hidden]down-> Alert
+Alert -[hidden]right-> Review
+Bid -[hidden]down-> Review
+Chat -[hidden]down-> Report
+Report -[hidden]right-> Account
+Alert -[hidden]down-> Account
+Account -[hidden]right-> Admin
+Review -[hidden]down-> Admin
+@enduml

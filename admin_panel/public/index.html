@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LabourLink · Administration</title>
+<link rel="stylesheet" href="/style.css">
+<script defer src="/chart.js"></script><script defer src="/app.js"></script>
+</head>
+<body>
+<template id="brand"><div class="brand"><svg viewBox="0 0 40 40" width="39" height="39" fill="none" stroke="currentColor" stroke-width="4.5" stroke-linecap="round"><path d="M17 12l5-5a8 8 0 0 1 11 11l-5 5M23 28l-5 5A8 8 0 0 1 7 22l5-5M14 26l12-12"/></svg><div>Labour<span>Link</span></div></div></template>
+<section id="login">
+  <div class="welcome">
+    <div class="logo"></div>
+    <div class="art" aria-hidden="true">
+      <svg viewBox="0 0 460 266" fill="none">
+        <circle cx="302" cy="124" r="63" fill="#cff878"/>
+        <g fill="#214059"><path d="M0 266v-50h32v-46h47v29h26v-83h50v150M212 266V148h45v34h45v84M344 266v-92h33v-64h40v67h43v89"/></g>
+        <g stroke="#86b6c1" stroke-width="2"><path d="M168 252V25h14v227M90 49h297v11H90zM94 49l81-41 197 41M175 8v41M117 49l10 11 10-11 10 11 10-11 10 11 10-11 10 11 10-11 10 11 10-11 10 11 10-11 10 11 10-11 10 11 10-11 10 11 10-11 10 11 10-11 10 11 10-11 10 11 10-11 10 11 10-11M167 61l15 16-14 16 14 16-14 16 14 16-14 16 14 16-14 16 14 16-14 16M183 60h24v18h-24z"/></g>
+        <path d="M299 60v63l-28 25h56l-28-25" stroke="#112033" stroke-width="3"/>
+        <path fill="#112033" d="M258 146h82v9h-82zM0 266v-33h55v-31h60v23h34v-44h55v85M233 266v-39h47v-46h54v33h55v-22h40v34h31v40"/>
+        <path stroke="#6d9aaa" stroke-dasharray="6 9" stroke-width="6" d="M68 218h38M68 233h38M161 198h33M161 214h33M293 197h35M293 213h35M389 214h35"/>
+      </svg>
+    </div>
+    <small>MARKETPLACE ADMINISTRATION</small>
+  </div>
+  <form id="signin">
+    <p class="kicker">ADMIN ACCESS</p><h1>Welcome back</h1>
+    <p>Sign in with your authorized LabourLink account.</p>
+    <label>Email address<input type="email" id="email" autocomplete="username" required></label>
+    <label>Password<input type="password" id="password" autocomplete="current-password" required></label>
+    <button class="primary">Sign in &nbsp; →</button><div role="alert" id="error"></div>
+  </form>
+</section>
+<section id="panel" hidden>
+  <aside><div class="logo"></div><small>ADMIN CONSOLE</small><nav id="tabs"></nav>
+    <div class="account"><span id="who"></span><button id="logout">Sign out ↗</button></div></aside>
+  <main>
+    <header><div><p class="kicker">LABOURLINK / ADMIN</p><h1 id="title">Overview</h1></div>
+      <div class="tools"><span id="sync" role="status">Connecting…</span><button id="refresh" title="Refresh records">↻ Refresh</button></div></header>
+    <div id="warning" role="alert"></div>
+    <section id="overview"><div id="metrics"></div>
+      <div id="graphs">
+        <article><h2>Job activity</h2><p>Requests posted · last 14 days</p><div class="chart"><canvas id="trend" aria-label="Jobs posted over the last fourteen days"></canvas></div></article>
+        <article><h2>Popular services</h2><p>Most requested · all time</p><div id="trades"></div></article>
+      </div>
+    </section>
+    <article id="records">
+      <div class="row"><h2 id="caption">Recent activity</h2>
+      <div id="filters"><input type="search" id="search" aria-label="Search" placeholder="Search records…"><select id="filter" aria-label="Filter status"></select></div></div>
+      <div class="scroll"><table><thead id="head"></thead><tbody id="rows"></tbody></table></div>
+      <footer><span id="range"></span><div id="pages"><button id="previous">←</button> <button id="next">→</button></div></footer>
+    </article>
+  </main>
+</section>
+<dialog id="detail"><button id="close" aria-label="Close">×</button><div id="content"></div></dialog>
+</body>
+</html>
